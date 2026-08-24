@@ -1,0 +1,21 @@
+# Core ML (CPU-only; install torch first: pip install torch --index-url https://download.pytorch.org/whl/cpu)
+torch
+transformers
+accelerate
+sentence-transformers
+
+# Agents + RAG stack
+langgraph
+langchain
+langchain-chroma
+langchain-huggingface
+langchain-text-splitters
+chromadb
+
+# Data
+kagglehub
+pandas
+pyarrow
+
+# UI
+gradio

@@ -1,0 +1,15 @@
+# Environments
+venv/
+.venv/
+env/
+__pycache__/
+*.pyc
+
+# Data & vector store (rebuildable via src/data_prep.py + src/ingest.py)
+data/raw/
+chroma_db/
+.cache/
+
+# Local tooling
+.ipynb_checkpoints/
+*.log
