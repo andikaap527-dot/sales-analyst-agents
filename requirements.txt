@@ -9,7 +9,6 @@ langgraph
 langchain
 langchain-chroma
 langchain-huggingface
-langchain-text-splitters
 chromadb
 
 # Data
