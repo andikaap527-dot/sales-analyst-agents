@@ -1,6 +1,7 @@
-"""Gradio UI for the multi-agent sales analyst team.
+"""Gradio front end for the analyst agents.
 
-Run:  python app.py   (from the repo root, after data_prep + ingest)
+Run with `python app.py` from the repo root, once data_prep and ingest have
+been run at least once.
 """
 import re
 
@@ -11,49 +12,48 @@ from src.chart import chart_from_findings
 from src.config import PROCESSED_PARQUET
 from src.graph import run
 
-_df = pd.read_parquet(PROCESSED_PARQUET)
+df = pd.read_parquet(PROCESSED_PARQUET)
 
-_NODE = (
-    "<div style='background:{bg};border:1px solid {border};border-radius:10px;"
-    "padding:8px 14px;text-align:center;'>"
-    "<div style='font-size:15px;'>{icon}</div>"
-    "<div style='font-size:12px;font-weight:700;color:#e2e8f0;'>{name}</div>"
-    "<div style='font-size:10px;color:#94a3b8;'>{role}</div></div>"
+PIPELINE = [
+    ("router", "picks lookup, analyze or brief"),
+    ("researcher", "3 tools, incl. real pandas metrics"),
+    ("analyst", "interprets the numbers"),
+    ("writer", "drafts from numbered evidence"),
+    ("critic", "checks every figure against the tools"),
+]
+
+HEADER = (
+    '<div id="hdr">'
+    '<div class="name">Sales analyst agents</div>'
+    "<p>Ask a business question and five agents work it out between them. Every "
+    "number comes from a real pandas aggregation rather than the model, and the "
+    "last agent checks each figure in the draft against the tool output before "
+    f"the answer is shown. Built on {len(df):,} order lines of company sales data.</p>"
+    '<div id="pipe">'
+    + '<span class="arr">→</span>'.join(
+        f'<div class="node{" critic" if name == "critic" else ""}">'
+        f'<span class="n">{name}</span><span class="r">{role}</span></div>'
+        for name, role in PIPELINE
+    )
+    + "</div></div>"
 )
-_ARROW = "<div style='color:#475569;font-size:16px;align-self:center;'>→</div>"
 
-_PIPELINE = _ARROW.join([
-    _NODE.format(icon="🧭", name="router", role="rules first, LLM fallback", bg="#1e293b", border="#334155"),
-    _NODE.format(icon="🔎", name="researcher", role="3 tools · pandas metrics", bg="#1e293b", border="#334155"),
-    _NODE.format(icon="📊", name="analyst", role="interprets the numbers", bg="#1e293b", border="#334155"),
-    _NODE.format(icon="✍️", name="writer", role="drafts from evidence", bg="#1e293b", border="#334155"),
-    _NODE.format(icon="🧐", name="critic", role="verifies every figure", bg="#312e1b", border="#a16207"),
-])
-
-# Gradio's CSS overrides inherited text colour, so every element carries its own
-_B = "font-weight:700;color:#f8fafc;"
-
-HEADER_HTML = f"""
-<div style="background:linear-gradient(120deg,#0f172a 0%,#312e81 60%,#6d28d9 100%);
-            border-radius:18px;padding:26px 28px;">
-  <div style="font-size:30px;font-weight:800;letter-spacing:-.02em;color:#ffffff;">
-    🤖 <span style="color:#ffffff;">Sales</span>
-    <span style="color:#c4b5fd;">Analyst Agents</span></div>
-  <div style="margin-top:6px;font-size:14px;color:#cbd5e1;max-width:900px;">
-    <span style="color:#cbd5e1;">A </span>
-    <span style="{_B}">LangGraph multi-agent team</span>
-    <span style="color:#cbd5e1;"> over the company's sales data
-    ({len(_df):,} order lines, Kaggle Superstore). Numbers come from </span>
-    <span style="{_B}">real pandas aggregations — never LLM arithmetic</span>
-    <span style="color:#cbd5e1;"> — and a critic verifies every figure in the draft
-    numerically before it ships. </span>
-    <span style="color:#94a3b8;">LangGraph · ChromaDB · MiniLM · Qwen2.5 · 100% free · local · CPU</span>
-  </div>
-</div>
-<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;justify-content:space-between;
-            background:#0f172a;border:1px solid #334155;border-radius:14px;padding:12px 16px;">
-  {_PIPELINE}
-</div>
+CSS = """
+#hdr { padding: 4px 2px 18px; border-bottom: 1px solid var(--border-color-primary); }
+#hdr .name { font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
+#hdr p { margin: 8px 0 0; max-width: 78ch; font-size: 13.5px; line-height: 1.55;
+         color: var(--body-text-color-subdued); }
+#pipe { display: flex; align-items: stretch; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+#pipe .node { border: 1px solid var(--border-color-primary); border-radius: 7px;
+              padding: 7px 12px; min-width: 108px; }
+#pipe .node.critic { border-color: #b45309; }
+#pipe .n { display: block; font-size: 12.5px; font-weight: 600;
+           font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+#pipe .r { display: block; font-size: 10.5px; margin-top: 2px;
+           color: var(--body-text-color-subdued); }
+#pipe .arr { align-self: center; color: var(--body-text-color-subdued); font-size: 13px; }
+#trace { font-size: 12.5px; line-height: 1.5; }
+#trace code { font-size: 11px; }
 """
 
 EXAMPLES = [
@@ -63,45 +63,56 @@ EXAMPLES = [
     "Why is our margin low in the Furniture category?",
 ]
 
-_ICONS = {"router": "🧭", "researcher": "🔎", "analyst": "📊", "writer": "✍️",
-          "critic": "🧐", "finalize": "✅"}
 
-
-def _flatten(detail: str) -> str:
-    """Trace details quote the draft, which may contain markdown tables and
-    headings. Left alone they render as real tables and eat the entries below.
-    Collapsing the newlines is enough to defuse both."""
+def flatten(detail: str) -> str:
+    """Trace entries quote the draft, which may contain markdown tables and
+    headings. Collapsing the newlines stops them rendering as real markdown and
+    swallowing every entry below."""
     return re.sub(r"\s+", " ", detail).replace("|", "\\|").replace("#", "")
 
 
 def respond(question: str):
-    yield "*Agents running (CPU — a full run takes a few minutes) ...*", gr.update(visible=False), ""
+    question = (question or "").strip()
+    if not question:
+        yield "Ask a business question to start.", gr.update(visible=False), ""
+        return
+
+    yield "Agents are working. A full run takes a few minutes on CPU.", gr.update(visible=False), ""
     result = run(question)
-    trace_md = "\n\n".join(
-        f"{_ICONS.get(s['node'], '•')} **`{s['node']}`** · {s['action']}  \n"
-        f"<sub>{_flatten(s['detail'])}</sub>"
-        for s in result["trace"]
+
+    trace = "\n\n".join(
+        f"**`{step['node']}`** · {step['action']}  \n<sub>{flatten(step['detail'])}</sub>"
+        for step in result["trace"]
     )
     fig = chart_from_findings(result.get("findings", []))
-    yield result["final"], gr.update(value=fig, visible=fig is not None), trace_md
+    yield result["final"], gr.update(value=fig, visible=fig is not None), trace
 
 
-with gr.Blocks(title="Sales Analyst Agents") as demo:
-    gr.HTML(HEADER_HTML)
-    question = gr.Textbox(label="Business question", placeholder=EXAMPLES[0])
-    gr.Examples(EXAMPLES, inputs=question)
+with gr.Blocks(title="Sales analyst agents", css=CSS) as demo:
+    gr.HTML(HEADER)
+    question = gr.Textbox(
+        label="Business question",
+        placeholder="e.g. compare sales and profit across our regions",
+        autofocus=True,
+    )
     go = gr.Button("Run agents", variant="primary")
+    gr.Examples(EXAMPLES, inputs=question, label="Try one")
+
     with gr.Row():
         with gr.Column(scale=3):
-            # chart above the prose: it's the summary, and the written answer
-            # can run long enough to push it off the screen otherwise
-            chart = gr.Plot(label="Charted straight from the agent's run_metric calls", visible=False)
-            brief = gr.Markdown(label="Answer", value="*The verified answer appears here.*")
+            # chart first: the written answer can run long enough to push it
+            # off the screen otherwise
+            chart = gr.Plot(label="Straight from the agent's run_metric calls", visible=False)
+            answer = gr.Markdown("The verified answer appears here.", label="Answer")
         with gr.Column(scale=2):
-            trace = gr.Markdown(label="Agent trace", value="*Every node and tool call appears here, live.*")
+            trace = gr.Markdown(
+                "Each node and tool call is logged here as it happens.",
+                label="Agent trace",
+                elem_id="trace",
+            )
 
-    go.click(respond, question, [brief, chart, trace])
-    question.submit(respond, question, [brief, chart, trace])
+    go.click(respond, question, [answer, chart, trace])
+    question.submit(respond, question, [answer, chart, trace])
 
 if __name__ == "__main__":
     demo.launch(server_name="127.0.0.1", server_port=7861)

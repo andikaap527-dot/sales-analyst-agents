@@ -11,11 +11,11 @@ matplotlib.use("Agg")  # no GUI backend inside Gradio
 
 import matplotlib.pyplot as plt
 
-BG = "#0f172a"
-FG = "#e2e8f0"
-MUTED = "#94a3b8"
-SERIES = ["#a78bfa", "#34d399"]
-NEG = "#f87171"
+# transparent background so the plot sits on whatever the page is using
+FG = "#374151"
+MUTED = "#6b7280"
+SERIES = ["#6d28d9", "#047857"]
+NEG = "#b91c1c"
 
 
 def _fmt(value: float, unit: str) -> str:
@@ -38,7 +38,7 @@ def _panel(ax, labels, values, unit, color, title):
                 va="center", ha="left" if v >= 0 else "right",
                 color=FG, fontsize=8, fontweight="600")
     ax.set_title(title, color=FG, fontsize=10, fontweight="700", loc="left", pad=8)
-    ax.set_facecolor(BG)
+    ax.patch.set_alpha(0)
     ax.tick_params(colors=MUTED, labelsize=8.5, length=0)
     ax.set_xticks([])
     for side in ("top", "right", "bottom", "left"):
@@ -67,7 +67,7 @@ def chart_from_findings(findings: list[dict]):
     )
     if len(same_dim) == 1:
         axes = [axes]
-    fig.patch.set_facecolor(BG)
+    fig.patch.set_alpha(0)
 
     for i, (ax, m) in enumerate(zip(axes, same_dim)):
         values = [m["top"].get(label, 0) for label in labels]
