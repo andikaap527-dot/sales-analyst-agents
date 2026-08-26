@@ -16,7 +16,8 @@ def get_chat() -> ChatHuggingFace:
         model_id=LLM_MODEL,
         task="text-generation",
         pipeline_kwargs={
-            "max_new_tokens": 220,
+            # 220 cut the last bullet off mid-sentence; 320 lets answers finish
+            "max_new_tokens": 320,
             "do_sample": False,
             "return_full_text": False,
         },

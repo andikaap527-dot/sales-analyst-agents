@@ -2,9 +2,12 @@
 
 Run:  python app.py   (from the repo root, after data_prep + ingest)
 """
+import re
+
 import gradio as gr
 import pandas as pd
 
+from src.chart import chart_from_findings
 from src.config import PROCESSED_PARQUET
 from src.graph import run
 
@@ -64,14 +67,23 @@ _ICONS = {"router": "🧭", "researcher": "🔎", "analyst": "📊", "writer": "
           "critic": "🧐", "finalize": "✅"}
 
 
+def _flatten(detail: str) -> str:
+    """Trace details quote the draft, which may contain markdown tables and
+    headings. Left alone they render as real tables and eat the entries below.
+    Collapsing the newlines is enough to defuse both."""
+    return re.sub(r"\s+", " ", detail).replace("|", "\\|").replace("#", "")
+
+
 def respond(question: str):
-    yield "*Agents running (CPU — a full run takes a few minutes) ...*", ""
+    yield "*Agents running (CPU — a full run takes a few minutes) ...*", gr.update(visible=False), ""
     result = run(question)
-    trace_md = "\n".join(
-        f"{_ICONS.get(s['node'], '•')} **`{s['node']}`** · {s['action']}  \n<sub>{s['detail']}</sub>"
+    trace_md = "\n\n".join(
+        f"{_ICONS.get(s['node'], '•')} **`{s['node']}`** · {s['action']}  \n"
+        f"<sub>{_flatten(s['detail'])}</sub>"
         for s in result["trace"]
     )
-    yield result["final"], trace_md
+    fig = chart_from_findings(result.get("findings", []))
+    yield result["final"], gr.update(value=fig, visible=fig is not None), trace_md
 
 
 with gr.Blocks(title="Sales Analyst Agents") as demo:
@@ -81,12 +93,15 @@ with gr.Blocks(title="Sales Analyst Agents") as demo:
     go = gr.Button("Run agents", variant="primary")
     with gr.Row():
         with gr.Column(scale=3):
+            # chart above the prose: it's the summary, and the written answer
+            # can run long enough to push it off the screen otherwise
+            chart = gr.Plot(label="Charted straight from the agent's run_metric calls", visible=False)
             brief = gr.Markdown(label="Answer", value="*The verified answer appears here.*")
         with gr.Column(scale=2):
             trace = gr.Markdown(label="Agent trace", value="*Every node and tool call appears here, live.*")
 
-    go.click(respond, question, [brief, trace])
-    question.submit(respond, question, [brief, trace])
+    go.click(respond, question, [brief, chart, trace])
+    question.submit(respond, question, [brief, chart, trace])
 
 if __name__ == "__main__":
     demo.launch(server_name="127.0.0.1", server_port=7861)

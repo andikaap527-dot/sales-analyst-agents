@@ -1,75 +1,86 @@
-# Sales Analyst Agents — a LangGraph multi-agent team over company data
+# Sales Analyst Agents
 
-**Ask a business question; watch a team of agents route it, pull evidence with tools, compute real numbers with pandas, draft an answer, and have a critic numerically verify every figure before it ships. 100% free, local, CPU-only.**
+Ask a business question and a small team of agents works it out: one routes the question, one gathers evidence with tools, one interprets it, one writes the answer, and one checks every number in that answer against the evidence before it ships. You can watch the whole thing happen in the trace panel.
+
+Runs on a laptop, CPU only, no API keys.
 
 ![Demo](assets/demo.png)
 
-## Why this project
+## The idea
 
-Built to demonstrate the **agentic AI** half of the IBM RAG and Agentic AI Professional Certificate on a business problem: turning "how are we doing?" into a grounded, verified answer over a retail company's sales data (Kaggle Superstore, ~10k order lines).
+This is the agent half of a portfolio I built after the IBM RAG and Agentic AI certificate. The [other repo](https://github.com/USERNAME/sales-rag-chatbot) does retrieval over the same company sales data; this one is about getting several agents to cooperate without the whole thing falling apart.
 
-Two rules drive the whole design:
+I set two rules early on and everything else followed from them:
 
-1. **Numbers come from tools, never from LLM arithmetic.** The researcher calls `run_metric` — a real pandas aggregation — for anything numeric. The LLM's job is wording, not math.
-2. **Every LLM output is untrusted until code verifies it.** The critic extracts every dollar figure from the draft and checks it against the tool outputs *numerically*. Fabricated or digit-mangled figures trigger a mechanical revision pass; an unfixable draft ships with an explicit reviewer warning instead of silently shipping wrong numbers.
+**Numbers come from tools, never from the model.** Anything numeric goes through `run_metric`, which is a real pandas groupby. The LLM's job is deciding what to say, not doing arithmetic. A 0.5B model asked to add up four regions will confidently produce a wrong total.
 
-## The agent graph
+**Nothing the model writes is trusted until code checks it.** The critic pulls every dollar figure out of the draft with a regex and matches it against the tool output numerically. If a figure isn't in the evidence, the draft goes back for a rewrite.
+
+## The graph
 
 ```mermaid
 flowchart TD
-    S([business question]) --> R{router\nrules first, LLM fallback}
+    S([business question]) --> R{router}
     R --> RES[researcher]
-    RES -.->|tool| T1[search_records\nChromaDB: records + reports]
-    RES -.->|tool| T2[run_metric\nreal pandas aggregation]
-    RES -.->|tool| T3[lookup_customer\npurchase history]
-    RES -->|route = analyze| AN[analyst\ninterpret the numbers]
-    RES -->|otherwise| W[writer]
+    RES -.->|tool| T1[search_records]
+    RES -.->|tool| T2[run_metric]
+    RES -.->|tool| T3[lookup_customer]
+    RES -->|comparison questions| AN[analyst]
+    RES -->|everything else| W[writer]
     AN --> W
-    W --> C{critic\nnumeric verification of every figure}
-    C -->|REVISE, once| W
-    C -->|APPROVE| F([answer])
+    W --> C{critic}
+    C -->|numbers don't match, once| W
+    C -->|verified| F([answer + chart])
 ```
 
-| Agent | Role |
-|---|---|
-| **router** | Classifies the request (`lookup` / `analyze` / `brief`). Deterministic keyword + known-customer rules first; LLM classification only when ambiguous — with output validation. |
-| **researcher** | Gathers evidence with 3 tools: filtered semantic search (reports for aggregate questions, records for lookups), `run_metric` pandas aggregations parsed deterministically from the question, and `lookup_customer` profiles. |
-| **analyst** | (analyze route) Interprets the computed numbers — what stands out and why. |
-| **writer** | Composes the answer from numbered evidence. Revision passes are framed as *mechanical rewrites* ("replace every figure with the exact value"), because small models edit reliably but respond to feedback unreliably. |
-| **critic** | Reflection **in code, not vibes**: extracts every figure from the draft, matches it numerically (±1%) against the evidence, guards against instruction-echo drafts, validates citation indices. One revision max, then an explicit reviewer note on anything unresolved. |
+The **router** picks between lookup, analyze and brief. It tries keyword rules first and only asks the LLM when those don't fire, then validates whatever comes back against the three valid options.
 
-## Real run — the critic catching a fabricated figure
+The **researcher** has three tools: a filtered vector search (reports for aggregate questions, order records for lookups), `run_metric` for pandas aggregations, and `lookup_customer` for purchase history. Which metrics to compute is worked out in code from the question, not asked of the model.
 
-Request: `Give me a brief on how the company is doing`
+The **analyst** only runs on comparison questions and interprets what the numbers show.
+
+The **writer** drafts from numbered evidence. Revisions are worded as a mechanical rewrite ("replace every figure with the exact value from the evidence") rather than as feedback, because a small model will happily reply to feedback by describing the feedback instead of fixing the draft. I found that out the hard way — one run's final answer was literally the reviewer's complaint, restated.
+
+The **critic** is the interesting one. It's not an LLM judging another LLM; it's regex and arithmetic. It also catches drafts with no figures at all, which is what an instruction-echo failure looks like.
+
+## Watching it catch a mistake
+
+Real trace from `Give me a brief on how the company is doing`:
 
 ```
-TRACE
       router | rule_match          | route=brief
   researcher | tool:search_records | (doc_type=report) -> 2 docs, top='Region report...'
   researcher | tool:run_metric     | {'metric': 'sales', 'group_by': 'category'} -> {...}
   researcher | tool:run_metric     | {'metric': 'profit', 'group_by': 'category'} -> {...}
       writer | draft               | ### Company Performance Summary ...
       critic | review              | REVISE: these figures appear nowhere in the evidence: $1,337.
-                                     Copy figures exactly from the evidence...
       writer | draft_revised       | ### Company Performance Summary ...
       critic | review              | APPROVE: every figure verified numerically against the evidence.
     finalize | done                | 602 chars
 ```
 
-The writer invented **$1,337**; the critic's numeric check caught it; the mechanical rewrite fixed it; the second draft verified clean. That loop — generate → verify with code → repair — is the point of the project.
+The writer invented $1,337. Nothing in the data says $1,337. The critic caught it, the rewrite fixed it, the second draft passed. That loop is the whole point of the project.
 
-## Reliability engineering for a 0.5B model
+If a draft still fails after its one revision, the answer ships with the reviewer's complaint attached rather than quietly pretending it's fine.
 
-Free local models drift. Instead of pretending otherwise, every decision point has a deterministic guardrail:
+## The chart
 
-- router output validated against a closed set, with keyword fallback;
-- metric selection (`sales/profit/margin/quantity` × `region/category/...`) parsed from the question in code;
-- evidence figures rendered as whole dollars — decimals invite digit-mangling;
-- the critic detects instruction-echo drafts (drafts with no figures at all);
-- the revision loop is hard-capped via a counter stored in graph state (state mutations inside LangGraph conditional edges are discarded — the counter must live in a node);
-- known residual limitation, documented honestly: numeric verification proves a figure *exists* in the evidence, not that its *label* is right.
+The chart under each answer is drawn from the researcher's `run_metric` results — the same numbers the writer was given. No question parsing, no model involvement, just a rendering of what the tool returned. Ask it to compare two metrics over the same dimension and you get two panels side by side, each with its own scale, because sales and profit differ by an order of magnitude and a shared axis makes profit invisible.
 
-## Quickstart
+Questions that don't compute anything numeric, like a customer lookup, don't get a chart.
+
+## Making a 0.5B model behave
+
+Most of the real work here was guardrails. A few that mattered:
+
+- LangGraph throws away state changes made inside conditional edge functions, so a revision counter set there loops forever. It has to be set in a node. This cost me a solid hour of thinking inference was just slow, when the graph was actually spinning.
+- Money is rendered to whole dollars before it reaches the prompt. Given `$91,522.78` the model produced `$91,522,789`. Given `$91,523` it copies it correctly.
+- Every LLM decision has a deterministic fallback, so nothing can dead-end.
+- The revision loop is capped at one pass.
+
+One limitation I haven't solved: the critic proves a figure exists in the evidence, not that it's been given the right label. A draft that swaps two correct numbers between two correct labels passes. Catching that needs structured output from the writer rather than prose, which is where I'd go next.
+
+## Running it
 
 ```bash
 git clone https://github.com/USERNAME/sales-analyst-agents
@@ -78,38 +89,33 @@ python -m venv venv && venv\Scripts\activate     # Windows
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
 
-python -m src.data_prep    # download + clean the Kaggle Superstore dataset
-python -m src.ingest       # build the ChromaDB index (~2 min on CPU)
-python app.py              # Gradio UI at http://127.0.0.1:7861
+python -m src.data_prep    # pulls the Superstore dataset from Kaggle
+python -m src.ingest       # builds the ChromaDB index, ~2 min
+python app.py              # http://127.0.0.1:7861
 ```
 
-Or from the CLI:
+Anonymous Kaggle download, ungated Hugging Face models, so no accounts or tokens needed. A full agent run takes a few minutes on CPU — most of that is four separate LLM calls.
+
+Or from the terminal:
 
 ```bash
 python -m src.graph "Compare sales and profit across our regions"
 ```
 
-## Repo tour
+## What's in here
 
 ```
 src/
-  config.py     # models, paths, retrieval knobs
-  data_prep.py  # Kaggle download -> clean -> data/orders.parquet
-  ingest.py     # order records + generated internal reports -> ChromaDB
-  llm.py        # shared local Qwen2.5 chat model
+  config.py     # paths, models, settings
+  data_prep.py  # Kaggle -> cleaned parquet
+  ingest.py     # order records + generated reports -> ChromaDB
+  llm.py        # the shared local model
   tools.py      # search_records / run_metric / lookup_customer
-  graph.py      # the LangGraph state machine (the interesting file)
-app.py          # Gradio UI: answer + live agent trace
+  graph.py      # the state machine, where most of the thinking is
+  chart.py      # renders whatever run_metric returned
+app.py          # Gradio UI with the live trace
 ```
 
-## Skills demonstrated
+LangGraph, ChromaDB, `all-MiniLM-L6-v2`, `Qwen2.5-0.5B-Instruct`.
 
-Multi-agent orchestration (LangGraph `StateGraph`), conditional routing, tool design with full invocation logging, deterministic tool-call planning, reflection loops verified in code, typed shared state, RAG-as-a-tool, small-model guardrail engineering.
-
-## Related
-
-Part 1 of this portfolio: [sales-rag-chatbot](https://github.com/USERNAME/sales-rag-chatbot) — the RAG pipeline over the same company data, with hybrid retrieval and measured Hit-Rate/MRR.
-
-## License
-
-MIT
+MIT licensed.
