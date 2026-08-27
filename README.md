@@ -8,7 +8,7 @@ Runs on a laptop, CPU only, no API keys.
 
 ## The idea
 
-This is the agent half of a portfolio I built after the IBM RAG and Agentic AI certificate. The [other repo](https://github.com/USERNAME/sales-rag-chatbot) does retrieval over the same company sales data; this one is about getting several agents to cooperate without the whole thing falling apart.
+This is the agent half of a portfolio I built after the IBM RAG and Agentic AI certificate. The [other repo](https://github.com/andikaap527-dot/sales-rag-chatbot) does retrieval over the same company sales data; this one is about getting several agents to cooperate without the whole thing falling apart.
 
 I set two rules early on and everything else followed from them:
 
@@ -73,7 +73,7 @@ One limitation I haven't solved: the critic proves a figure exists in the eviden
 ## Running it
 
 ```bash
-git clone https://github.com/USERNAME/sales-analyst-agents
+git clone https://github.com/andikaap527-dot/sales-analyst-agents
 cd sales-analyst-agents
 python -m venv venv && venv\Scripts\activate     # Windows
 pip install torch --index-url https://download.pytorch.org/whl/cpu
