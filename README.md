@@ -107,5 +107,3 @@ app.py          # Gradio UI with the live trace
 ```
 
 LangGraph, ChromaDB, `all-MiniLM-L6-v2`, `Qwen2.5-0.5B-Instruct`.
-
-MIT licensed.
