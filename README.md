@@ -18,20 +18,10 @@ I set two rules early on and everything else followed from them:
 
 ## The graph
 
-```mermaid
-flowchart TD
-    S([business question]) --> R{router}
-    R --> RES[researcher]
-    RES -.->|tool| T1[search_records]
-    RES -.->|tool| T2[run_metric]
-    RES -.->|tool| T3[lookup_customer]
-    RES -->|comparison questions| AN[analyst]
-    RES -->|everything else| W[writer]
-    AN --> W
-    W --> C{critic}
-    C -->|numbers don't match, once| W
-    C -->|verified| F([answer + chart])
-```
+![Agent graph](assets/agent-graph.svg)
+
+<sub>That's a draw.io file — [`assets/agent-graph.drawio`](assets/agent-graph.drawio) — so you can open it at
+[app.diagrams.net](https://app.diagrams.net) (File → Open From → Device) and edit it.</sub>
 
 The **router** picks between lookup, analyze and brief. It tries keyword rules first and only asks the LLM when those don't fire, then validates whatever comes back against the three valid options.
 
