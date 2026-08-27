@@ -1,15 +1,35 @@
-"""Gradio front end for the analyst agents.
+"""Gradio front end.
 
-Run with `python app.py` from the repo root, once data_prep and ingest have
-been run at least once.
+Run it with `python app.py` from the repo root. The data and the vector index
+are built automatically the first time, so there's nothing to prepare.
 """
+import os
 import re
+from pathlib import Path
 
 import gradio as gr
 import pandas as pd
 
+from src.config import CHROMA_DIR, PROCESSED_PARQUET
+
+
+def bootstrap() -> None:
+    """Build the data and the index if they aren't there yet.
+
+    Saves a first-time user two commands, and it's what lets this run on a
+    fresh Hugging Face Space, where the repo arrives without either.
+    """
+    if not PROCESSED_PARQUET.exists():
+        from src import data_prep
+        data_prep.main()
+    if not Path(CHROMA_DIR).exists():
+        from src import ingest
+        ingest.main()
+
+
+bootstrap()
+
 from src.chart import chart_from_findings
-from src.config import PROCESSED_PARQUET
 from src.graph import run
 
 df = pd.read_parquet(PROCESSED_PARQUET)
@@ -88,7 +108,7 @@ def respond(question: str):
     yield result["final"], gr.update(value=fig, visible=fig is not None), trace
 
 
-with gr.Blocks(title="Sales analyst agents", css=CSS) as demo:
+with gr.Blocks(title="Sales analyst agents") as demo:
     gr.HTML(HEADER)
     question = gr.Textbox(
         label="Business question",
@@ -115,4 +135,12 @@ with gr.Blocks(title="Sales analyst agents", css=CSS) as demo:
     question.submit(respond, question, [answer, chart, trace])
 
 if __name__ == "__main__":
-    demo.launch(server_name="127.0.0.1", server_port=7861)
+    # Spaces needs 0.0.0.0; locally that would expose the app on the LAN.
+    # GRADIO_SHARE=1 gives a temporary public link, handy from Colab.
+    on_spaces = bool(os.environ.get("SPACE_ID"))
+    demo.launch(
+        css=CSS,  # Gradio 6 wants styling here, not on Blocks
+        share=bool(os.environ.get("GRADIO_SHARE")),
+        server_name="0.0.0.0" if on_spaces else "127.0.0.1",
+        server_port=None if on_spaces else 7861,
+    )
