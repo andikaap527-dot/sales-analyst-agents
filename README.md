@@ -70,6 +70,24 @@ Most of the real work here was guardrails. A few that mattered:
 
 One limitation I haven't solved: the critic proves a figure exists in the evidence, not that it's been given the right label. A draft that swaps two correct numbers between two correct labels passes. Catching that needs structured output from the writer rather than prose, which is where I'd go next.
 
+## The data
+
+[Superstore](https://www.kaggle.com/datasets/vivek468/superstore-dataset-final) from Kaggle: 9,994 order lines from a fictional US office-supplies retailer, 2014-2017. It's a public dataset, so `kagglehub` pulls it without a login and you don't need a Kaggle account to run any of this.
+
+It suits the project because it carries text fields (customer, product, city) alongside numbers (sales, profit, discount, quantity) across four dimensions worth slicing by: region, category, segment and year. That mix is what creates the problem the whole thing is built around, since no single row can answer "which region sells best?".
+
+Worth saying plainly: it's synthetic. It began life as a Tableau sample, not a real company's books.
+
+It ends up in three places:
+
+| Where | What |
+|---|---|
+| `src/config.py` | the dataset id, `vivek468/superstore-dataset-final` - the only place it's named |
+| `~/.cache/kagglehub/datasets/vivek468/.../Sample - Superstore.csv` | the raw 2.2 MB download, outside the repo |
+| `data/orders.parquet` | the cleaned 460 KB version, committed so a fresh clone has working data immediately |
+
+`src/data_prep.py` handles the download and the cleaning.
+
 ## Running it
 
 ```bash
